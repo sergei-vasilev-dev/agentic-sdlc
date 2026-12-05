@@ -56,7 +56,7 @@ Acceptance of a story is the Verify walk on staging, not a new end-to-end spec.
 
 ## Merge rules
 
-- **Union-merged files** (both sides' lines are kept; listed in `.gitattributes` with `merge=union`): <!-- docs/design/decisions.md -->
+- **Union-merged files** (both sides' lines are kept; listed in `.gitattributes` with `merge=union`; excluded from any formatter that rewrites a whole table, such as Prettier on Markdown): <!-- docs/design/decisions.md -->
 - **Generated files** (never a collision; regenerate on the merge result with the `### Regenerate` command, never take a side): <!-- none -->
 - **Migrations**: two branches that each add a migration to the same module do not collide; whoever merges second renumbers. Never edit a migration that is on the integration branch.
 - **Lockfiles** count as files: two branches that change the same lockfile collide.
