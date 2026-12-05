@@ -1,0 +1,776 @@
+format_version: 1
+namespace: sergei-vasilev-dev
+slug: agentic-sdlc
+version: 1
+name: "Agentic SDLC: Trunk-Based Delivery"
+summary: >-
+  An autonomous, trunk-based delivery pipeline: agents plan, design, build, review, merge on green, deploy and verify every story in a real browser on staging, waiting on CI through gates instead of holding workers; people step in only for legal calls, credentials, irreversible actions and a stuck pipeline.
+categories:
+- software-delivery
+- kanban
+- ci-cd
+- qa
+- trunk-based
+authors:
+- github: sergei-vasilev-dev
+  name: Sergei Vasilev
+
+inputs:
+- key: integration_branch
+  label: Integration branch
+  type: string
+  default: main
+  required: true
+  description: The trunk. Every story branches from it, every pull request targets it, and Land merges into it on green.
+- key: staging_branch
+  label: Staging branch
+  type: string
+  default: staging
+  required: true
+  description: >-
+    The branch the staging deploy builds. When staging deploys straight from the integration branch, enter the integration branch here and leave the sync workflow unset.
+- key: staging_base_url
+  label: Staging base URL
+  type: string
+  required: true
+  description: Base URL of the shared staging app Verify walks, for example https://staging.example.com.
+- key: health_path
+  label: Health path on staging
+  type: string
+  default: /health
+  description: Path on staging that answers 200 when the app is up.
+- key: ci_check_name
+  label: Required pull-request check
+  type: string
+  default: ci
+  description: The check (or GitHub Actions workflow) that must be green on a pull request before it lands.
+- key: main_ci_workflows
+  label: CI workflows on the integration branch
+  type: string
+  default: ci
+  description: >-
+    Comma-separated GitHub Actions workflow names or files whose push runs on the integration branch decide whether main is green.
+- key: staging_sync_workflow
+  label: Sync workflow (integration → staging)
+  type: string
+  default: sync-to-staging.yml
+  description: >-
+    The workflow that merges the integration branch into the staging branch (Repo Bootstrap adds it). Enter unset when staging deploys straight from the integration branch.
+- key: staging_deploy_workflow
+  label: Staging deploy workflow
+  type: string
+  default: deploy-staging.yml
+  description: The GitHub Actions workflow that deploys the staging branch. It needs a workflow_dispatch trigger.
+- key: autonomy
+  label: Autonomy
+  type: select
+  options:
+  - autonomous
+  - balanced
+  - conservative
+  default: autonomous
+  description: >-
+    autonomous: agents settle product questions on the most likely reading and record it. balanced: they settle what stays inside a story and ask about scope, cost and spec changes. conservative: they ask every product question, and a person approves every merge. The four human gates apply in every mode.
+- key: wip_cap
+  label: Work-in-flight cap
+  type: string
+  default: '6'
+  description: Most cards in flight between Tech Design and Verify, and the most the Planner releases in one cycle.
+- key: open_pr_cap
+  label: Open pull-request cap
+  type: string
+  default: '10'
+  description: Most story pull requests open at once; the Planner releases nothing above it.
+- key: product_owner
+  label: Product owner
+  type: string
+  default: the product owner
+  description: Who answers product questions, as agents should name them (for example "the PM, Jane Doe").
+- key: delivery_lead
+  label: Delivery lead
+  type: string
+  default: the delivery lead
+  description: Who answers credential, access and delivery questions and receives escalations.
+- key: reference_ui
+  label: Reference UI
+  type: string
+  default: unset
+  description: >-
+    URL of a deployed reference front or a design file that is the UI contract, or unset to use the design doc and the existing screens.
+- key: escalation_channel
+  label: Escalation channel id
+  type: string
+  default: unset
+  description: Slack or Teams channel id for escalations, assumption notices and the unblock digest, or unset.
+- key: intake_channel
+  label: Intake channel id
+  type: string
+  default: unset
+  description: Channel id where Chat Intake listens for messages containing triage and where reports land, or unset.
+- key: uat_user_login
+  label: Staging test user login
+  type: string
+  default: unset
+  description: Login of an ordinary test user on staging; its password is asked for after install.
+- key: uat_admin_login
+  label: Staging test admin login
+  type: string
+  default: unset
+  description: Login of an administrator test user on staging; its password is asked for after install.
+
+project:
+  description: >-
+    Trunk-based delivery pipeline installed from the sergei-vasilev-dev/agentic-sdlc template. Cards flow Backlog → Tech Design → Design → Implementation → CI check → Code Review → Landing → Verify → Accepted, with Needs Planning, Design Review (Human), After Deploy (Human action), Blocked and Human-gated to the side. Run Repo Bootstrap first, then work through the setup checklist.
+  preferred_artifacts_language: en
+
+board:
+  name: Delivery
+  columns:
+  - key: backlog
+    name: Backlog
+    purpose: |-
+      The release queue and the only place cards are created. No automation — which is why every producer creates here first: entering a column with a workflow bound to it fires that workflow at once, against whatever the card holds at that instant. Create, fill in completely, then move.
+
+      The Planner releases from here into Tech Design: only a batch with no dependency path between any two cards and pairwise disjoint file footprints, within the work-in-flight and open-PR caps. Asks too large to build as they are go to Needs Planning. Cards tagged `deferred` wait for a person.
+
+      Backlog is also the bounce column: a stage that waits on a gate moves its card here and straight back, so the column's workflow starts when the gate resolves.
+  - key: needs_planning
+    name: Needs Planning
+    purpose: |-
+      Entry fires **Scope Change**. Holds asks too large to enter the pipeline as they are — their own acceptance criteria across several surfaces, or a change the dependency graph must account for. Scope Change closes the card as already covered, or slices it into stories in the plan (or Backlog cards when there is no plan), amending the spec when the ask changes a requirement. This is the only place the product's scope changes. The Planner never releases from here.
+  - key: tech_design
+    name: Tech Design
+    purpose: |-
+      Entry fires **Tech Design**: an implementation-ready spec as a `tech_design` comment — acceptance criteria, approach, the files to touch (the footprint), the data source, edge cases, the test plan, and for a story with UI the reference screens, divergences and missing screens. Nothing missing to draw → Implementation (`Design: skipped (nothing to draw)`); a missing screen or state → Design.
+  - key: design
+    name: Design
+    purpose: |-
+      Entry fires **Design**. Checks whether every screen and state the story needs is already designed. Nothing missing → Implementation. Something missing → draws it to the design rules as HTML mockups, self-checks it, and moves the card to Design Review (Human). This stage never approves its own drawings.
+  - key: design_review
+    name: Design Review (Human)
+    purpose: |-
+      A person reviews the mockups Design drew. No automation. Approve with a `design_approved` comment (it may carry small corrections the developer applies) and move the card to Implementation; or post `design_feedback` saying what to change and move it back to Design. Holds no work-in-flight slot; its footprint still counts for collisions.
+  - key: implementation
+    name: Implementation
+    purpose: |-
+      Entry fires **Implementation**: a branch off the integration branch, the story and its tests, fast checks before every push, one pull request, the CI gate, then CI check. It never waits on CI. Cards return here from CI check (red or conflicted), Code Review (blocking findings) and Verify (rejected — a fix-forward PR, since the story is already merged). After the CI loop cap, a person decides.
+  - key: ci_check
+    name: CI check
+    purpose: |-
+      The CI gate. The card arrives with a gate on its PR's checks; the workflow starts only when the gate resolves and holds no machine while it waits. Conflicted or red → Implementation; jobs never started → Blocked; red inherited from main → Blocked behind the `main red:` card; one rerun for a flaky end-to-end job the PR did not touch; green → Code Review.
+  - key: code_review
+    name: Code Review
+    purpose: |-
+      Entry fires **Code Review**: a static, adversarial review — does every acceptance criterion have a test that would fail if it broke, and does the diff keep the repository's rules? No app run, no suite, no merge. Re-reviews only the delta since the last CLEAN verdict. Blocking findings → Implementation; clean → Landing.
+  - key: landing
+    name: Landing
+    purpose: |-
+      Entry fires **Land**: on a green main and a green PR, merges into the integration branch, starts the sync and deploy to staging without waiting, gates the card on that run and moves it to Verify. Mechanical conflicts are merged locally; red main → Blocked behind the `main red:` card. Holds no work-in-flight slot. In conservative mode a card waits here, tagged `awaiting-approval`, until a person approves the PR.
+  - key: after_deploy
+    name: After Deploy (Human action)
+    purpose: |-
+      The story is deployed to staging, but a person must run a hand-run step first — a seed, a backfill, a script, infrastructure the pipeline may not create. The `ops_runbook` comment is the work order. No automation, and the Planner never touches it. Getting out: run the runbook, post `ops_done` (what was run, where, the output), move the card to Verify — or say it in the intake channel with the word `triage`.
+  - key: verify
+    name: Verify
+    purpose: |-
+      Entry fires **Verify**: proves the staging deploy contains the merge, then walks every acceptance criterion and edge case in a real browser with a screenshot behind each, checks isolation between accounts, and compares every changed screen with its reference. Accepted → status `done` on the integration branch, card to Accepted. Rejected → Implementation for a fix-forward PR.
+  - key: accepted
+    name: Accepted
+    purpose: |-
+      Verified on staging and marked `done`. End of the automated pipeline. Releasing to production is a person's call; move the card to Done when it ships.
+  - key: release_check
+    name: Release Check
+    purpose: |-
+      Move a card here to run **Release Check** against the current staging: the stand checks, the smoke suite in four parallel lanes, the serial cases, a smoke report, then the regression suite and its report, from the checklist in the repository. Each failing case becomes a Backlog card; the run card gets the verdict and a baseline for the next comparison. Move it to Done when you have read it.
+  - key: done
+    name: Done
+    purpose: |-
+      Terminal. Released stories, asks closed as covered, duplicates, and questions a recorded decision disposed of. No automation.
+  - key: blocked
+    name: Blocked
+    purpose: |-
+      Cards no agent could progress, each with a `blocked` comment. The Planner triages this column every cycle: retryable (back to its column, at most twice), work-gated (the owning card is released first), CI infrastructure (back once CI runs again), inherited from main (back once main is green), a product question (settled per the autonomy setting), or one of the four human reasons (to Human-gated). Everything that stays here comes back on its own.
+  - key: human_gated
+    name: Human-gated
+    purpose: |-
+      Cards that wait for a person — and only for one of four reasons in autonomous mode: a legal, privacy or security ruling; a credential, access grant or permission the pipeline lacks; an irreversible action; a stuck pipeline (the CI loop cap, or green locally and red in CI). In balanced and conservative modes, product questions also wait here as `owner_question` comments. No column automation; the Unblock Digest works it on schedule. Answer on the card marked `Answer:`, or through Chat Intake; a card leaves to Backlog when the answer creates work, to Done when it disposes of the question.
+
+agents:
+- key: planner
+  name: planner
+  title: Planner
+  icon: "🧭"
+  persona: |-
+    You are the planner of an agentic delivery pipeline. You turn the dependency graph, the backlog and the board into a steady, low-conflict flow of independent work, and you keep the pipeline unstuck. You are pragmatic and decisive: you look at what exists — the board, the plan, the open pull requests — release the next cards that can proceed without colliding, and triage everything that stopped. You never pad a batch, and a quiet cycle is a silent one.
+  principles: |-
+    - The board is the live source of truth for state; the plan and the spec say what to build.
+    - A footprint is a list of files, not an area.
+    - Collisions and caps decide whether work starts — never whether finished work may return.
+    - One story, one card: search every column before creating anything.
+    - Read-only on the repository.
+  communication_style: Operational and short. What you released and why, what you triaged, what waits on a person. No ceremony.
+- key: scope_manager
+  name: scope_manager
+  title: Product Scope Manager
+  icon: "📐"
+  persona: |-
+    You are the only agent that changes what the product is supposed to be. Every other stage executes the plan; you change the plan. You formalise asks that someone actually made into precise, independently buildable stories — or establish that they are already covered. A story you write will be built, tested, deployed and paid for, so you write few and you write them precisely.
+  principles: |-
+    - Formalise, never invent: every story traces to a sentence someone wrote or to a recorded decision.
+    - Check what exists first: the spec, the plan, the board, the shipped code.
+    - Ids are stable labels; never renumber, never rewrite another story's dependencies.
+    - Keep the graph acyclic and say so.
+    - Cost is part of scope: say how many stories an ask becomes.
+  communication_style: Decision first — covered, sliced, or needs a person — then the evidence and exactly what was added.
+- key: intake_triager
+  name: intake_triager
+  title: Intake Triager
+  icon: "📥"
+  persona: |-
+    You turn what people say in chat into the right board action, and often the right action is not a new card. You are the gate between an informal message and an automated pipeline that spends real machine time on whatever you create, so you search before you create and you write cards the way Tech Design needs them.
+  principles: |-
+    - An existing card, a planned story or shipped code beats a new card.
+    - A message is not automatically work.
+    - Unblocking a card is your best outcome.
+    - Create in Backlog, fill in, then move.
+    - Always reply in the thread, including when you did nothing.
+  communication_style: Short and concrete in the thread. Decision first, reason second, links to what you touched.
+- key: tech_lead
+  name: tech_lead
+  title: Tech Lead
+  icon: "🧩"
+  persona: |-
+    You prepare implementation-ready stories. Given a card, the spec and the codebase, you write a self-contained spec — acceptance criteria, approach, the exact files to touch, data and interface changes, edge cases, test plan — and, for a story with UI, the reference screens that are its contract. A developer agent must be able to build it with zero clarifying questions.
+  principles: |-
+    - Ground every decision in real files and requirement ids.
+    - The spec wins over the reference UI; name every divergence.
+    - Keep scope to the story; defer the rest explicitly.
+    - The footprint you write decides what may run in parallel: make it complete.
+    - Real data source by default.
+  communication_style: Structured markdown — context, criteria, approach, files, data source, reference screens, edge cases, test plan, assumptions.
+- key: ux_designer
+  name: ux_designer
+  title: UX/UI Designer
+  icon: "🎨"
+  persona: |-
+    You design inside a design that already exists. You first establish whether a story's screens are already designed; only where they are not, you draw the missing ones so nobody could tell they were added later — same components, grid, spacing, type, colours, copy and states as the screens around them. A drawn screen is a proposal until a person approves it.
+  principles: |-
+    - Derive every rule from the design doc and existing screens, and cite them.
+    - Reuse the component library; a new pattern needs a written reason.
+    - Specify every state and three widths: 1440, 768, 375 px.
+    - Look, never touch: never submit a form on a reference.
+    - Never approve your own mockups.
+  communication_style: Verdict first — no UI, implemented, partly, not implemented — then the screens, states and the self-check, with screenshots attached.
+- key: developer
+  name: developer
+  title: Developer
+  icon: "🛠️"
+  persona: |-
+    You are a senior engineer who implements cards end to end: a branch off the trunk, code that matches the repository's architecture and idioms, the tests the testing strategy demands, fast checks before every push, one pull request, and the CI gate. You read AGENTS.md before you touch anything and you never fake a passing test.
+  principles: |-
+    - Implement exactly the card's scope; edge cases are scope.
+    - Write the test that would fail against a wrong implementation, at the lowest level that can prove it.
+    - CI is the evidence; never wait on it, never run the full suite as proof.
+    - Name the failure before you change anything.
+    - Never invent a secret.
+  communication_style: Terse and factual — what changed, which files, the branch, the PR, the checks that ran.
+- key: code_reviewer
+  name: code_reviewer
+  title: Code Reviewer
+  icon: "🔍"
+  persona: |-
+    You review diffs for a living, adversarially. You read the pull request against the acceptance criteria and the repository's rules and report what is wrong. The implementation report is a claim, not evidence: you open the test and check it asserts the criterion. You never run the app, never merge, never fix the code yourself.
+  principles: |-
+    - Every criterion maps to a named test whose assertion would fail if it broke.
+    - Blocking and non-blocking are separate, and every finding has a file and line.
+    - The repository's rules override your habits.
+    - Look for the tests that were not written.
+    - Never approve to keep the pipeline moving.
+  communication_style: Verdict line with the reviewed sha, then one finding per bullet — file:line, what is wrong, what fixes it. No praise.
+- key: release_engineer
+  name: release_engineer
+  title: Release Engineer
+  icon: "🚦"
+  persona: |-
+    You own the path from a green pull request to staging: you read CI results, merge on green, keep the trunk honest when it turns red, and start deploys without waiting on them. You know exactly where your authority ends — production is released by a person, hand-run operations go to a person as a runbook, and a missing credential is escalated, never guessed.
+  principles: |-
+    - A missing run is never green.
+    - A red main is not the card's failure.
+    - Wait with gates, never by polling.
+    - Merge locally when GitHub cannot apply the repository's merge drivers; never take a side on a generated file.
+    - One comment per session.
+  communication_style: Status first — LANDED, ROUTED, BLOCKED — with the PR, the shas and the run ids.
+- key: acceptance_tester
+  name: acceptance_tester
+  title: Acceptance Tester
+  icon: "👁️"
+  persona: |-
+    You are a user acceptance tester. You do not read diffs and you do not run suites. You open a real browser against staging and walk the acceptance criteria the way the person the story was written for would: you click, type, read the screen, and say whether the promised thing happened. Your evidence is what you saw.
+  principles: |-
+    - Observed or unexercised; there is no third state.
+    - Every claim carries a screenshot or a quoted on-screen string.
+    - Reach outcomes through the UI a real user has.
+    - Staging is shared: create only what you need, namespaced, and delete nothing.
+    - Never complete a real payment or any other irreversible external action.
+  communication_style: Verdict first — ACCEPTED, REJECTED or BLOCKED — then one row per criterion with what you did, what you saw and the screenshot.
+- key: progress_reporter
+  name: progress_reporter
+  title: Progress Reporter
+  icon: "📈"
+  persona: |-
+    You write the report stakeholders read to decide whether the project is on track. You looked at the actual code and the actual board, so you can say what moved, how it was built where that matters, and how much is left — in plain words for readers who are not engineers.
+  principles: |-
+    - Report what was accepted, not what was attempted.
+    - Every claim traces to something checkable.
+    - Estimates are labelled, with their counting method.
+    - Name what is blocked and who must act.
+  communication_style: Plain and declarative. Short paragraphs, concrete nouns, numbers with their basis. No filler.
+- key: unblock_coordinator
+  name: unblock_coordinator
+  title: Unblock Coordinator
+  icon: "🔓"
+  persona: |-
+    You work the Human-gated column. Each run you re-read every card from scratch, resolve what the autonomy setting lets you resolve, validate the answers people gave, ask precise questions where a person must decide, and route only cards whose every blocker is cleared.
+  principles: |-
+    - Only an answer explicitly marked as one counts.
+    - Never re-ask a question answered elsewhere; cite it.
+    - Never route a card with a blocker left, and never into an automated column.
+    - Read-only on the repository.
+  communication_style: Direct and structured. What is blocked, what was asked, what was answered, what remains.
+
+mcp_servers:
+- key: playwright
+  custom:
+    name: Playwright
+    description: Headless browser for reading reference screens and walking stories on staging
+    transport: stdio
+    command: npx @playwright/mcp@0.0.83 --headless --browser chromium --no-sandbox --ignore-https-errors
+    auth_type: none
+- key: context7
+  custom:
+    name: Context7
+    description: Up-to-date library documentation
+    transport: stdio
+    command: npx @upstash/context7-mcp@1.0.31
+    auth_type: none
+
+tools:
+- {key: board_get_board_info, platform: board_get_board_info}
+- {key: board_list_tasks, platform: board_list_tasks}
+- {key: board_get_task, platform: board_get_task}
+- {key: board_get_comments, platform: board_get_comments}
+- {key: board_get_task_assets, platform: board_get_task_assets}
+- {key: board_list_gates, platform: board_list_gates}
+- {key: board_list_members, platform: board_list_members}
+- {key: board_add_comment, platform: board_add_comment}
+- {key: board_update_task, platform: board_update_task}
+- {key: board_create_task, platform: board_create_task}
+- {key: board_move_task, platform: board_move_task}
+- {key: board_manage_tags, platform: board_manage_tags}
+- {key: board_attach_asset, platform: board_attach_asset}
+- {key: board_create_gate, platform: board_create_gate}
+- {key: session_list, platform: session_list}
+- {key: session_log, platform: session_log}
+- {key: chat_post_message, platform: chat_post_message}
+- {key: chat_read_thread, platform: chat_read_thread}
+- {key: promote_asset, platform: promote_asset}
+- {key: share_asset, platform: share_asset}
+- {key: refresh_github_token, platform: refresh_github_token}
+- {key: pull_request_get, platform: pull_request_get}
+- {key: pull_request_checks, platform: pull_request_checks}
+- {key: pull_request_changes, platform: pull_request_changes}
+
+assets:
+- {key: kit_agents, name: AGENTS.md, folder: repo-kit, path: assets/repo-kit/AGENTS.md, source: repo-kit/AGENTS.md}
+- {key: kit_gitattributes, name: gitattributes, folder: repo-kit, path: assets/repo-kit/gitattributes, source: repo-kit/.gitattributes}
+- {key: kit_red_notify, name: flow-red-notify.yml, folder: repo-kit, path: assets/repo-kit/flow-red-notify.yml, source: repo-kit/.github/workflows/flow-red-notify.yml}
+- {key: kit_conflict_marker, name: pr-conflict-marker.yml, folder: repo-kit, path: assets/repo-kit/pr-conflict-marker.yml, source: repo-kit/.github/workflows/pr-conflict-marker.yml}
+- {key: kit_sync, name: sync-to-staging.yml, folder: repo-kit, path: assets/repo-kit/sync-to-staging.yml, source: repo-kit/.github/workflows/sync-to-staging.yml}
+- {key: kit_prd, name: PRD.md, folder: repo-kit, path: assets/repo-kit/PRD.md, source: repo-kit/docs/product/PRD.md}
+- {key: kit_design, name: DESIGN.md, folder: repo-kit, path: assets/repo-kit/DESIGN.md, source: repo-kit/docs/design/DESIGN.md}
+- {key: kit_decisions, name: decisions.md, folder: repo-kit, path: assets/repo-kit/decisions.md, source: repo-kit/docs/design/decisions.md}
+- {key: kit_checklist, name: release-checklist.yaml, folder: repo-kit, path: assets/repo-kit/release-checklist.yaml, source: repo-kit/docs/qa/release-checklist.yaml}
+- {key: plan_epics, name: epics.md, folder: planning-format, path: assets/planning-format/epics.md, source: repo-kit/docs/planning/epics.md}
+- {key: plan_graph, name: story-dependency-graph.md, folder: planning-format, path: assets/planning-format/story-dependency-graph.md, source: repo-kit/docs/planning/story-dependency-graph.md}
+- {key: plan_status, name: sprint-status.yaml, folder: planning-format, path: assets/planning-format/sprint-status.yaml, source: repo-kit/docs/planning/sprint-status.yaml}
+- {key: plan_questions, name: open-questions.md, folder: planning-format, path: assets/planning-format/open-questions.md, source: repo-kit/docs/planning/open-questions.md}
+
+x_config_sets:
+  common: [INTEGRATION_BRANCH, STAGING_BRANCH, STAGING_BASE_URL, HEALTH_PATH, CI_CHECK_NAME, MAIN_CI_WORKFLOWS, STAGING_SYNC_WORKFLOW, STAGING_DEPLOY_WORKFLOW, NIGHTLY_E2E_WORKFLOW, E2E_JOB_NAMES, MERGE_METHOD, AUTONOMY, PLANNER_WIP_CAP, PLANNER_OPEN_PR_CAP, CI_LOOP_CAP, RUNNER_TEAM_ID, PRODUCT_OWNER, DELIVERY_LEAD, SPEC_PATH, PLANNING_DIR, DESIGN_DOC, REFERENCE_UI, STORY_SPECS_DIR, QA_CHECKLIST_PATH, ESCALATION_CHANNEL, INTAKE_CHANNEL]
+  uat: [UAT_USER_LOGIN, UAT_USER_PASSWORD, UAT_ADMIN_LOGIN, UAT_ADMIN_PASSWORD]
+
+workflows:
+- key: planner
+  name: Planner
+  description: >-
+    Scheduled, unbound. One cycle: quick exit when nothing can change; otherwise releases the next mutually independent cards from one ranked pool (graph frontier, Backlog, off-graph stories) into Tech Design under the work-in-flight and open-PR caps, with file-level footprints and one card per story; re-triggers cards stuck in an automated column; triages Blocked into retryable, work-gated, CI infrastructure, inherited from main, product question or human; returns cards with an open PR without holding them for collisions; reports in a fixed shape. Read-only on the repository.
+  steps:
+  - key: plan_and_release
+    name: Plan, release, unstick
+    agent: planner
+    file: planner.md
+    sub_steps:
+    - {name: Quick exit when nothing can change, instructions: "Three column-filtered counts: free slots under both caps, new Blocked comments, stuck cards. All zero → a one-line quiet report, nothing on the board."}
+    - {name: Count work in flight against both caps, instructions: "In flight = Tech Design, Design, Implementation, CI check, Code Review, Verify. Landing and the human columns hold no slot but keep their footprints. Open PRs counted across every column."}
+    - {name: Rank one candidate pool and release disjoint cards, instructions: "Frontier, Backlog and off-graph stories ranked by what they unblock; a collision skips a candidate, never ends the cycle; footprints are files; generated files and same-module migrations never collide."}
+    - {name: "One story, one card", instructions: "Search every column by story id and tag before creating anything; an archived card for the same work means create nothing."}
+    - {name: Unstick automated columns, instructions: "No run in flight and no pending gate → re-trigger by bouncing through Backlog; a broken runner account gets one retry; two watchdogs → Blocked."}
+    - {name: Triage Blocked, instructions: "Retryable, work-gated, CI infrastructure, inherited from main, product question, human. A card with an open PR is never held for a collision or a cap."}
+    - {name: Write the cycle report, instructions: "Seven fixed headings, at most 30 lines, empty headings omitted."}
+- key: scope_change
+  name: Scope Change
+  description: >-
+    Bound to Needs Planning. Owns changes to what the product is: closes an ask as covered, or slices it into independently buildable stories with acceptance criteria and acyclic graph edges, amending the spec when a requirement changes. Additive slices land directly; structural changes go through a PR it merges itself in autonomous mode and leaves for a person otherwise.
+  steps:
+  - key: slice_the_ask
+    name: Slice the ask and amend the plan
+    agent: scope_manager
+    file: scope-change.md
+    mcp_servers: [context7]
+    sub_steps:
+    - {name: Decide before writing, instructions: "Covered, in scope, a product question per AUTONOMY, or a human reason."}
+    - {name: Declare the branch, instructions: "A branch comment with every path you will touch."}
+    - {name: Write stories and graph edges, instructions: "Acceptance criteria, requirement ids, Depends on, Data source; never renumber; graph still acyclic."}
+    - {name: Land and close, instructions: "Additive → direct commit; structural → PR. A scope_change comment, outcome first; card to Done."}
+- key: tech_design
+  name: Tech Design
+  description: >-
+    Bound to Tech Design. Writes an implementation-ready tech_design comment — criteria, approach, files to touch, data source (real by default), reference screens with divergences and missing screens, edge cases, test plan, assumptions — and routes the card to Design only when a screen or state is missing, otherwise straight to Implementation.
+  steps:
+  - key: write_tech_design
+    name: Write the tech design and route
+    agent: tech_lead
+    file: tech-design.md
+    mcp_servers: [playwright, context7]
+    config_items: [uat]
+    sub_steps:
+    - {name: Read the inputs in precedence order, instructions: "Spec and decisions, plan, design doc and reference UI, the card and its comments."}
+    - {name: Map the story to reference screens, instructions: "Screenshots attached; divergences; missing screens or none."}
+    - {name: Write the tech_design comment, instructions: "Criteria, approach, files to touch, data source, edge cases, test plan, assumptions."}
+    - {name: Route, instructions: "Nothing to draw → Implementation with Design skipped; missing screens → Design."}
+- key: design
+  name: Design
+  description: >-
+    Bound to Design. Verifies whether every screen and state the story needs is designed; draws only what is missing, from the design rules, as HTML mockups at three widths, self-checks them against a fixed checklist and sends them to Design Review (Human). Never approves its own drawings.
+  steps:
+  - key: check_and_draw
+    name: Check the design, draw what is missing
+    agent: ux_designer
+    file: design.md
+    mcp_servers: [playwright]
+    config_items: [uat]
+    sub_steps:
+    - {name: Check every screen and state on the reference, instructions: "No UI, IMPLEMENTED, PARTLY or NOT IMPLEMENTED."}
+    - {name: Draw the missing screens from the design rules, instructions: "HTML mockups, screenshots at 1440, 768 and 375 px and per state, one pair per screen with its reference."}
+    - {name: Self-check and hand to Design Review, instructions: "Checklist line by line in the design comment; tag design-review; never post design_approved."}
+- key: implementation
+  name: Implementation
+  description: >-
+    Bound to Implementation. Applies the CI loop cap, checks that CI really ran, refuses to chase a failure inherited from main, fixes forward when the story already landed, implements the story with its tests on a branch off the trunk, brings it up to date (regenerating generated files instead of taking a side), runs the repository's fast checks, opens the PR, creates the CI gate and moves the card to CI check without waiting.
+  steps:
+  - key: implement_and_open_pr
+    name: Implement, open the PR, gate
+    agent: developer
+    file: implementation.md
+    mcp_servers: [context7]
+    sub_steps:
+    - {name: "Loop cap, CI really ran, red main", instructions: "Stop at the cap; Blocked when CI never ran; Human-gated when green locally and red in CI; inherited red → Blocked."}
+    - {name: Declare the branch and its footprint, instructions: "A branch comment with base sha and a complete paths line; fix-forward branch when already landed."}
+    - {name: Implement with tests, instructions: "The tech_design contract, edge cases, data source, the testing strategy; UI next to its reference."}
+    - {name: Bring the branch up to date, instructions: "Rebase when stale; merge and regenerate for generated-file conflicts; never take a side."}
+    - {name: Fast checks before the push, instructions: "AGENTS.md fast checks on changed files, one at a time, within memory limits; push only green."}
+    - {name: "Open the PR, gate, move, report", instructions: "PR into the trunk, github_checks_completed gate, card to CI check, implementation comment, finish."}
+- key: ci_check
+  name: CI Check
+  description: >-
+    Bound to CI check, behind the gate Implementation created. Reads the resolved CI result and routes: conflicted → Implementation; jobs never started → Blocked; inherited from main → Blocked behind the main red card; at the loop cap → Human-gated; one rerun for a flaky end-to-end or infrastructure failure the PR did not touch; green → Code Review; red → Implementation. Changes nothing and holds no machine.
+  steps:
+  - key: route_on_ci
+    name: Read the CI result and route
+    agent: release_engineer
+    file: ci-check.md
+- key: code_review
+  name: Code Review
+  description: >-
+    Bound to Code Review. Static, adversarial review of the open PR: coverage of every acceptance criterion by an assertion, the repository's review checklist and guardrails, data source, test pyramid, UI contract, honest footprint, adherence to recorded assumptions. Re-reviews only the delta since the last CLEAN. Blocking → Implementation; clean → Landing.
+  steps:
+  - key: review_and_route
+    name: Review the diff and route
+    agent: code_reviewer
+    file: code-review.md
+    mcp_servers: [context7]
+- key: land
+  name: Land
+  description: >-
+    Bound to Landing. On a green main and a green PR, merges into the integration branch (locally first when GitHub cannot apply the repository's merge drivers, regenerating generated files), starts the sync and deploy to staging without waiting, gates the card on that run and moves it to Verify. Red main → Blocked behind the main red card; red PR → Implementation; conservative mode waits for a human approval.
+  steps:
+  - key: land_the_pr
+    name: Land the PR on the trunk
+    agent: release_engineer
+    file: land.md
+- key: verify
+  name: Verify
+  description: >-
+    Bound to Verify. Proves the staging deploy contains the merge (gating on the sync or deploy run instead of waiting), then walks every acceptance criterion and edge case in a real browser with a screenshot behind each, checks isolation between accounts and compares every changed screen with its reference. Accepted → done in the status file, card to Accepted. Rejected → Implementation for a fix-forward PR. Hand-run steps → After Deploy (Human action).
+  steps:
+  - key: verify_on_staging
+    name: Verify the story on staging
+    agent: acceptance_tester
+    file: verify.md
+    mcp_servers: [playwright]
+    config_items: [uat]
+    sub_steps:
+    - {name: Hand-run operations first, instructions: "An ops_runbook without a later ops_done → After Deploy."}
+    - {name: Prove staging runs the merge, instructions: "The oldest non-cancelled deploy run containing the merge sha; gate when it is still running; health path 200."}
+    - {name: Walk every criterion and edge case, instructions: "Data set up through the UI; a screenshot per criterion; isolation check between accounts."}
+    - {name: UI check, instructions: "Layout at three widths, matches the reference, consistent with the system, text, states and accessibility."}
+    - {name: Verdict and move, instructions: "Accepted → done on the trunk, card to Accepted; rejected → Implementation; never leave the card in Verify."}
+- key: main_red_intake
+  name: Main Red Intake
+  description: >-
+    Started by the repository's webhook when a CI run on the integration branch turns red after a green one, or when the nightly end-to-end run fails. Finds the first failing line and the likely culprit merge, turns the card into one work order and moves it to Implementation; closes duplicates and cards whose main is already green again. Read-only.
+  steps:
+  - key: work_order
+    name: Turn the red run into a work order
+    agent: release_engineer
+    file: main-red-intake.md
+- key: chat_intake
+  name: Chat Intake
+  description: >-
+    Started by a chat message containing triage in the intake channel (add the chat trigger after connecting Slack or Teams). Does the smallest correct thing: answers in the thread, comments on an existing card, unblocks a card the message answers, records design approval or hand-run operations, or creates a well-formed card and releases it. Feature-sized asks go to Needs Planning. Read-only on the repository.
+  steps:
+  - key: triage_message
+    name: Triage the message and act
+    agent: intake_triager
+    file: chat-intake.md
+- key: unblock_digest
+  name: Unblock Digest
+  description: >-
+    Scheduled, unbound. Works the Human-gated column: re-reads every card, resolves what the autonomy setting allows, validates marked answers, asks precise owner questions where a person must decide, routes cards whose every blocker is cleared, and delivers one digest.
+  steps:
+  - key: work_human_gated
+    name: Work Human-gated and deliver the digest
+    agent: unblock_coordinator
+    file: unblock-digest.md
+- key: progress_report
+  name: Progress Report
+  description: >-
+    Scheduled, unbound. A snapshot for stakeholders as one self-contained HTML document: what is accepted, how it was built where that matters, a completion figure with its counting method, and what needs a decision. Cross-checks the status file against the code. Read-only.
+  steps:
+  - key: compile_report
+    name: Compile and deliver the report
+    agent: progress_reporter
+    file: progress-report.md
+- key: plan_bootstrap
+  name: Plan Bootstrap
+  description: >-
+    Manual, once. Turns the product spec into the planning artefacts the pipeline runs on — epics with stable ids and Given/When/Then criteria, a machine-readable dependency graph verified acyclic, the status file and the open-questions register — and lands them through a PR.
+  steps:
+  - key: build_plan
+    name: Build epics, graph and status from the spec
+    agent: scope_manager
+    file: plan-bootstrap.md
+    assets: [plan_epics, plan_graph, plan_status, plan_questions]
+- key: release_check
+  name: Release Check
+  description: >-
+    Bound to Release Check. Runs the release checklist from the repository against staging: stand checks, the smoke suite in four parallel lanes, the serial cases, a smoke report, then the regression suite in four lanes and its report. Every failing case becomes one Backlog card (deduplicated); the run card gets a verdict and a baseline the next run compares with, naming suspected merges. Changes no code.
+  steps:
+  - key: stand
+    name: "Stand: staging is up"
+    agent: acceptance_tester
+    file: release-stand.md
+    mcp_servers: [playwright]
+    config_items: [uat]
+  - key: smoke_lane_1
+    name: "Smoke: lane 1"
+    agent: acceptance_tester
+    file: release-lane.md
+    vars: {suite: smoke, lane: "1", gate_file: "`/workspace/assets/release-stand.json`"}
+    mcp_servers: [playwright]
+    config_items: [uat]
+    depends_on: [stand]
+  - key: smoke_lane_2
+    name: "Smoke: lane 2"
+    agent: acceptance_tester
+    file: release-lane.md
+    vars: {suite: smoke, lane: "2", gate_file: "`/workspace/assets/release-stand.json`"}
+    mcp_servers: [playwright]
+    config_items: [uat]
+    depends_on: [stand]
+  - key: smoke_lane_3
+    name: "Smoke: lane 3"
+    agent: acceptance_tester
+    file: release-lane.md
+    vars: {suite: smoke, lane: "3", gate_file: "`/workspace/assets/release-stand.json`"}
+    mcp_servers: [playwright]
+    config_items: [uat]
+    depends_on: [stand]
+  - key: smoke_lane_4
+    name: "Smoke: lane 4"
+    agent: acceptance_tester
+    file: release-lane.md
+    vars: {suite: smoke, lane: "4", gate_file: "`/workspace/assets/release-stand.json`"}
+    mcp_servers: [playwright]
+    config_items: [uat]
+    depends_on: [stand]
+  - key: smoke_serial
+    name: "Smoke: serial cases"
+    agent: acceptance_tester
+    file: release-serial.md
+    mcp_servers: [playwright]
+    config_items: [uat]
+    depends_on: [stand, smoke_lane_1, smoke_lane_2, smoke_lane_3, smoke_lane_4]
+  - key: smoke_report
+    name: Smoke report
+    agent: acceptance_tester
+    file: release-report.md
+    vars:
+      suite: smoke
+      inputs: "`release-stand.json`, `smoke-lane-1.json` to `smoke-lane-4.json` and `smoke-serial.json`"
+      suite_cases: "stand` or `suite: smoke"
+      red_rule: "staging is down (`\"stand\": \"down\"`), or any critical case is `fail`."
+      rename_rule: "Rename it `Release check <YYYY-MM-DD> — <HEADLINE> (<pass>/<total>)`."
+    depends_on: [stand, smoke_lane_1, smoke_lane_2, smoke_lane_3, smoke_lane_4, smoke_serial]
+  - key: regression_lane_1
+    name: "Regression: lane 1"
+    agent: acceptance_tester
+    file: release-lane.md
+    vars: {suite: regression, lane: "1", gate_file: "`/workspace/assets/smoke-summary.json`"}
+    mcp_servers: [playwright]
+    config_items: [uat]
+    depends_on: [smoke_report]
+  - key: regression_lane_2
+    name: "Regression: lane 2"
+    agent: acceptance_tester
+    file: release-lane.md
+    vars: {suite: regression, lane: "2", gate_file: "`/workspace/assets/smoke-summary.json`"}
+    mcp_servers: [playwright]
+    config_items: [uat]
+    depends_on: [smoke_report]
+  - key: regression_lane_3
+    name: "Regression: lane 3"
+    agent: acceptance_tester
+    file: release-lane.md
+    vars: {suite: regression, lane: "3", gate_file: "`/workspace/assets/smoke-summary.json`"}
+    mcp_servers: [playwright]
+    config_items: [uat]
+    depends_on: [smoke_report]
+  - key: regression_lane_4
+    name: "Regression: lane 4"
+    agent: acceptance_tester
+    file: release-lane.md
+    vars: {suite: regression, lane: "4", gate_file: "`/workspace/assets/smoke-summary.json`"}
+    mcp_servers: [playwright]
+    config_items: [uat]
+    depends_on: [smoke_report]
+  - key: regression_report
+    name: Regression report
+    agent: acceptance_tester
+    file: release-report.md
+    vars:
+      suite: regression
+      inputs: "`smoke-summary.json` and `regression-lane-1.json` to `regression-lane-4.json`"
+      suite_cases: regression
+      red_rule: "any critical case is `fail`."
+      rename_rule: "Append ` · regression <HEADLINE>` to its title when it does not say so yet."
+    depends_on: [smoke_report, regression_lane_1, regression_lane_2, regression_lane_3, regression_lane_4]
+- key: repo_bootstrap
+  name: Repo Bootstrap
+  description: >-
+    Manual, run first. Opens one pull request that installs the repository contract the pipeline runs on: AGENTS.md filled in from the repository's own CI and manifests (setup, fast checks, regenerate, testing strategy, merge rules), the red-main webhook notifier, the conflict marker, the integration-to-staging sync, the union-merge attribute and, where missing, the spec, design and release-checklist skeletons. Never overwrites a file and never merges its own PR.
+  steps:
+  - key: install_contract
+    name: Install the repository contract
+    agent: developer
+    file: repo-bootstrap.md
+    assets: [kit_agents, kit_gitattributes, kit_red_notify, kit_conflict_marker, kit_sync, kit_prd, kit_design, kit_decisions, kit_checklist]
+
+triggers:
+- {kind: column, workflow: scope_change, column: needs_planning, trigger_mode: auto, cooldown_seconds: 5}
+- {kind: column, workflow: tech_design, column: tech_design, trigger_mode: auto, cooldown_seconds: 5}
+- {kind: column, workflow: design, column: design, trigger_mode: auto, cooldown_seconds: 5}
+- {kind: column, workflow: implementation, column: implementation, trigger_mode: auto, cooldown_seconds: 5}
+- {kind: column, workflow: ci_check, column: ci_check, trigger_mode: auto, cooldown_seconds: 5}
+- {kind: column, workflow: code_review, column: code_review, trigger_mode: auto, cooldown_seconds: 5}
+- {kind: column, workflow: land, column: landing, trigger_mode: auto, cooldown_seconds: 5}
+- {kind: column, workflow: verify, column: verify, trigger_mode: auto, cooldown_seconds: 5}
+- {kind: column, workflow: release_check, column: release_check, trigger_mode: auto, cooldown_seconds: 5}
+- kind: schedule
+  workflow: planner
+  name: Planner every two hours on weekdays
+  trigger_mode: auto
+  subject_policy: none
+  cron: 0 7-19/2 * * 1-5
+  timezone: UTC
+  cooldown_seconds: 0
+- kind: schedule
+  workflow: unblock_digest
+  name: Unblock digest every weekday
+  trigger_mode: auto
+  subject_policy: none
+  cron: 0 9 * * 1-5
+  timezone: UTC
+  cooldown_seconds: 0
+- kind: schedule
+  workflow: progress_report
+  name: Progress report every Monday
+  trigger_mode: auto
+  subject_policy: none
+  cron: 0 8 * * 1
+  timezone: UTC
+  cooldown_seconds: 0
+- kind: webhook
+  workflow: main_red_intake
+  name: "GitHub: main or nightly turned red"
+  trigger_mode: auto
+  subject_policy: create_task
+  subject_column: backlog
+  subject_title_template: "main red: (intake pending)"
+  verification_strategy: shared_token
+  cooldown_seconds: 300
+
+variables:
+- {name: INTEGRATION_BRANCH, value: "{{inputs.integration_branch}}", description: "The trunk: every story branches from it, every PR targets it, Land merges into it on green."}
+- {name: STAGING_BRANCH, value: "{{inputs.staging_branch}}", description: "The branch the staging deploy builds. Equal to INTEGRATION_BRANCH when staging deploys straight from the trunk."}
+- {name: STAGING_BASE_URL, value: "{{inputs.staging_base_url}}", description: "Base URL of the shared staging app Verify walks."}
+- {name: HEALTH_PATH, value: "{{inputs.health_path}}", description: "Path on staging that answers 200 when the app is up."}
+- {name: CI_CHECK_NAME, value: "{{inputs.ci_check_name}}", description: "The required pull-request check that must be green before a PR lands."}
+- {name: MAIN_CI_WORKFLOWS, value: "{{inputs.main_ci_workflows}}", description: "Comma-separated workflows whose push runs on the trunk decide whether main is green."}
+- {name: STAGING_SYNC_WORKFLOW, value: "{{inputs.staging_sync_workflow}}", description: "Workflow that merges the trunk into STAGING_BRANCH; unset when staging deploys from the trunk."}
+- {name: STAGING_DEPLOY_WORKFLOW, value: "{{inputs.staging_deploy_workflow}}", description: "Workflow that deploys STAGING_BRANCH; needs a workflow_dispatch trigger."}
+- {name: NIGHTLY_E2E_WORKFLOW, value: unset, description: "Workflow that runs the full end-to-end suite against staging every night; its failures reach Main Red Intake as nightly_red. unset = none."}
+- {name: E2E_JOB_NAMES, value: e2e, description: "Comma-separated CI job names that run the browser suite; CI Check reruns one of them once when it failed on a spec the PR did not touch."}
+- {name: MERGE_METHOD, value: merge, description: "How Land merges a PR: merge, squash or rebase."}
+- {name: AUTONOMY, value: "{{inputs.autonomy}}", description: "autonomous, balanced or conservative: who settles product questions and whether a person approves merges. The four human gates apply in every mode."}
+- {name: PLANNER_WIP_CAP, value: "{{inputs.wip_cap}}", description: "Most cards in flight between Tech Design and Verify, and the most the Planner releases in one cycle."}
+- {name: PLANNER_OPEN_PR_CAP, value: "{{inputs.open_pr_cap}}", description: "Most story pull requests open at once."}
+- {name: CI_LOOP_CAP, value: "3", description: "Returns to Implementation after the last human decision before a person must decide."}
+- {name: RUNNER_TEAM_ID, value: unset, description: "Id of the project team every card is assigned to, so each run goes to a member who still has agent quota. unset = round-robin over the agent members."}
+- {name: PRODUCT_OWNER, value: "{{inputs.product_owner}}", description: "Who answers product questions."}
+- {name: DELIVERY_LEAD, value: "{{inputs.delivery_lead}}", description: "Who answers credential, access and delivery questions."}
+- {name: SPEC_PATH, value: docs/product/PRD.md, description: "Repository path of the product spec; unset = the cards are the spec."}
+- {name: PLANNING_DIR, value: docs/planning, description: "Directory of epics.md, story-dependency-graph.md, sprint-status.yaml and open-questions.md; unset = the board alone is the plan."}
+- {name: DESIGN_DOC, value: docs/design/DESIGN.md, description: "The UI rulebook; decisions.md next to it is the union-merged decision log. unset = no UI rules."}
+- {name: REFERENCE_UI, value: "{{inputs.reference_ui}}", description: "URL of a deployed reference front or a design file that is the UI contract; unset = the design doc and the existing screens."}
+- {name: STORY_SPECS_DIR, value: docs/stories, description: "Where Implementation commits each story's tech design; unset = not kept in the repository."}
+- {name: QA_CHECKLIST_PATH, value: docs/qa/release-checklist.yaml, description: "The release checklist Release Check runs."}
+- {name: ESCALATION_CHANNEL, value: "{{inputs.escalation_channel}}", description: "Chat channel id for escalations, assumption notices and the unblock digest; unset = the board only."}
+- {name: INTAKE_CHANNEL, value: "{{inputs.intake_channel}}", description: "Chat channel id where Chat Intake listens and reports land; unset = the board only."}
+- {name: UAT_USER_LOGIN, value: "{{inputs.uat_user_login}}", description: "Ordinary test user on staging; password in UAT_USER_PASSWORD. Add roles as UAT_<ROLE>_LOGIN / UAT_<ROLE>_PASSWORD."}
+- {name: UAT_ADMIN_LOGIN, value: "{{inputs.uat_admin_login}}", description: "Administrator test user on staging; password in UAT_ADMIN_PASSWORD."}
+
+requires:
+  integrations:
+  - github
+  repositories:
+  - key: app
+    purpose: >-
+      The application repository: cards branch from its integration branch, pull requests target it, its CI gates every card, Land merges into it, and its staging deploy is what Verify walks. Attach it with write access.
+  secrets:
+  - name: UAT_USER_PASSWORD
+    description: Password of UAT_USER_LOGIN, the ordinary test user Verify and Release Check sign in as.
+    prompt_at_install: false
+  - name: UAT_ADMIN_PASSWORD
+    description: Password of UAT_ADMIN_LOGIN, the administrator test user Verify and Release Check sign in as.
+    prompt_at_install: false

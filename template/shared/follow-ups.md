@@ -1,0 +1,3 @@
+## Follow-ups are work, not questions
+
+A non-blocking finding — debt, a test gap, a copy nit, a deviation the spec is silent on, a small bug outside this card — stays in your own comment. If it deserves its own card, create it in **Backlog**: title `<story-id> follow-up: <what>` (`follow-up: <what>` without a story id), tag `follow-up`, assignee per "Assignee", and a description with the evidence (steps, `file:line`, screenshot), the card and comment it came from, why it is worth doing and your ruling. Leave it in Backlog for the Planner; never send a follow-up to Human-gated. If the spec or an answered decision already says the behaviour is not wanted, move it to **Done** with a `decision` comment citing the source. Name the follow-up cards you created in your comment.

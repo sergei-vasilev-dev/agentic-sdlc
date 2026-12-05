@@ -1,0 +1,3 @@
+## Assignee of every card you create
+
+A card that enters an automated column with no assignee never starts a run. When `RUNNER_TEAM_ID` is set, put every card you create on that team (`assignee_team_id`) at creation, or with `board_update_task` right after, and check the card shows it: Flow gives each run of a team's card to the first member who still has agent quota, so the card keeps running when one subscription runs out. When it is `unset`, assign round-robin over the agent members from `board_list_members`, continuing from the most recently created assigned card. A card you find with no assignee gets one the same way.

@@ -1,0 +1,3 @@
+## Archived cards
+
+`board_list_tasks` returns archived and active rows together, each with an `archived` flag. Drop every archived row before anything else: an archived card holds no slot, has no live footprint, and is never released, re-triggered or watchdogged. The one exception is a duplicate check — an archived card for the same work means a person decided not to do it, so create nothing and name it.

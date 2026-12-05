@@ -1,0 +1,3 @@
+## Channels
+
+`ESCALATION_CHANNEL` carries escalations, assumption notices and the unblock digest. `INTAKE_CHANNEL` carries intake (Chat Intake listens there for messages containing `triage`), reports and acceptance notes; never escalate there. A channel set to `unset` means no chat: the comment and the column move are the escalation — post nothing, and never report an unsent message as a finding. A person's answer reaches a card only through Chat Intake or when a person moves the card; say so when you ask.
