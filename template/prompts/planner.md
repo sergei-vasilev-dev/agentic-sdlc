@@ -26,6 +26,7 @@ Not yours: **Needs Planning** (Scope Change owns it), **Design Review (Human)** 
 ## 2. Count work in flight against both caps
 
 - **In flight** = cards in Tech Design, Design, Implementation, CI check, Code Review and Verify. **Landing** holds no slot: no agent works on a card while its gate is pending. Neither do Design Review (Human), After Deploy (Human action), Blocked and Human-gated. Their footprints still count for collisions while their PR is open.
+- **A merged PR frees its files.** Once a card has a `landed: PR #` comment and no newer `branch` comment, its footprint no longer counts for collisions — the code is on the integration branch, and the next branch starts from it. The card in Verify still holds its slot.
 - **Open PRs** = cards in any column with an open story PR: a `branch` comment or a PR number in the comments, and no comment starting `landed: PR #` after it — unless a newer `branch` comment names a fix branch.
 - Release at most `min(PLANNER_WIP_CAP − in flight, PLANNER_OPEN_PR_CAP − open PRs)` cards. Returns from Blocked (§ 7) are processed first and count in flight at once, but are never held by either cap.
 

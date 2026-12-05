@@ -23,6 +23,8 @@ Every step reads it first (`CLAUDE.md` when there is no `AGENTS.md`). Agents fin
 
 The container has about 4 GiB of memory and one out-of-memory kill ends the session: fast checks scope to changed files, run one at a time, and never lint the whole repository.
 
+Parallelism is decided by files. The Planner releases two stories together only when they edit no file in common, so a repository with one shared test file, one routes file or one stylesheet that every story touches runs one story at a time. Split such files by module or feature and the pipeline widens on its own.
+
 ### CI workflows
 
 - A required PR check named `CI_CHECK_NAME`.

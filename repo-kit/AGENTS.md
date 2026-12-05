@@ -54,6 +54,8 @@ Prove behaviour at the lowest level that can prove it. The browser suite does no
 
 Acceptance of a story is the Verify walk on staging, not a new end-to-end spec.
 
+Keep one test file per module or feature, next to the code it proves. A single shared test file is a file every story edits: the Planner then sees every pair of stories collide on it and releases one at a time.
+
 ## Merge rules
 
 - **Union-merged files** (both sides' lines are kept; listed in `.gitattributes` with `merge=union`; excluded from any formatter that rewrites a whole table, such as Prettier on Markdown): <!-- docs/design/decisions.md -->

@@ -36,6 +36,14 @@ flowchart LR
 - **Stack-agnostic by contract.** Agents learn your stack from `AGENTS.md`, and Repo Bootstrap fills it in from your own CI and manifests.
 - **Acceptance is a browser walk, not a green build.** Verify sets up data through the UI, screenshots every criterion, checks isolation between accounts, and compares every changed screen with its reference at three widths.
 
+## Tested on a clean install
+
+Installed from the catalog package on a fresh self-hosted Flow, pointed at an empty demo repository with a PRD and a staging deploy, and left to run on Claude Code:
+- **Repo Bootstrap** read the repository's CI and manifests and opened a PR with a filled-in `AGENTS.md`, the red-main notifier, the conflict marker and the staging sync. **Plan Bootstrap** turned the PRD into 4 epics and 6 stories with an acyclic graph, and merged its own PR.
+- **Six cards reached Accepted** through every stage, including a story that went through Design, a person's `design_approved` with a correction, and Verify confirming the correction on staging. Two of the six were follow-ups the pipeline filed against itself: Verify found a real cached-page bug after sign-out, and the next cycle fixed it.
+- **Release Check** ran twelve steps in four parallel lanes and came back GREEN, with a baseline for the next run.
+- 8 pull requests merged, 47 workflow runs, none failed.
+
 ## Why trunk-based
 
 Stories are merged into the integration branch once, after review and green CI, and accepted on staging afterwards. Staging is always "main as it will ship". The long version, with the staging-first alternative it replaced, is in [docs/why-trunk.md](docs/why-trunk.md).
