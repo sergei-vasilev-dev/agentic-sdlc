@@ -8,7 +8,7 @@ Install the repository contract this pipeline runs on, through one pull request 
 
 ## The kit
 
-The kit files are attached to this step as assets under `/workspace/assets/` (`find /workspace/assets -type f`). Where each goes:
+The kit files are attached to this step as assets in `/workspace/assets/repo-kit/` (the step context lists every path). Where each goes:
 
 | Asset | Goes to | When |
 |---|---|---|

@@ -10,6 +10,8 @@ The specification already exists at `SPEC_PATH` on `INTEGRATION_BRANCH`, with an
 
 ## Steps
 
+The exact formats are in the examples attached to this step, in `/workspace/assets/planning-format/` (`epics.md`, `story-dependency-graph.md`, `sprint-status.yaml`, `open-questions.md`). Follow their structure and headings; the Planner parses them.
+
 1. **Slice the spec into epics and stories.** Group the requirements into epics by the capability they deliver, and slice each epic into independently buildable stories. Every story carries: acceptance criteria (Given/When/Then), the requirement ids it realises, `Depends on`, a `Gated by:` line listing every open question the requirement cites (none → `Gated by: none`), a `Data source:` line for a story that shows or changes stored data (`real (API)` unless the spec says otherwise), and a `Screens:` line naming the reference screens it builds — from `REFERENCE_UI` or the `Screens by route` section of `DESIGN_DOC` when either exists (`none` for a story with no UI). Respect requirements the spec withdraws and anything it marks as a candidate rather than a requirement: neither becomes a story.
 2. **`PLANNING_DIR/epics.md`** with stable ids `E.S` (epic number, then story number). Ids are labels the board, the status file and every later comment refer to; once landed they are never renumbered.
 3. **`PLANNING_DIR/story-dependency-graph.md`**: a fenced `csv` block `story,depends_on,cross_epic` (edge `A → B` means B depends on A; one row per edge; a story with no dependency gets one row with an empty `depends_on`), then the waves, the critical path and a keystone ranking (stories by how many others transitively depend on them). Verify it is acyclic and say so.
