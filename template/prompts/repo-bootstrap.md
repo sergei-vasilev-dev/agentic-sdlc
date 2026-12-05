@@ -29,7 +29,7 @@ The kit files are attached to this step as assets in `/workspace/assets/repo-kit
    - `### Fast checks` — one row per area (backend, frontend, …): the paths it covers and the commands, scoped to changed files where the tool allows (lint and format on `<files>`, related tests only), with memory limits that fit a 4 GiB container. Run each command once here to prove it works; a command that cannot run in this container is listed with the reason.
    - `### Local e2e`, `### Regenerate`, `### Full suite` — from what exists; `none` when nothing does. The required PR check is `CI_CHECK_NAME`.
    - `## Testing strategy` — the real test directories per level.
-   - `## Merge rules` — union-merged files (the design decision log at least), generated files and their regenerate command, the migration directories.
+   - `## Merge rules` — union-merged files (the design decision log at least), generated files and their regenerate command, the migration directories. When CI runs a formatter that rewrites whole Markdown tables (Prettier, for example), add the union-merged files to its ignore file: a reformatted table conflicts on every merge and defeats the union driver.
    - `## Guardrails` and `## Review checklist` — rules the repository already states (README, CONTRIBUTING, existing agent docs, lint rules); leave a one-line placeholder for what only the team can say.
    When an `AGENTS.md` or `CLAUDE.md` exists, add the missing sections to it under their headings and keep everything it already says.
 3. **Fill in the workflow placeholders** from the config items:
