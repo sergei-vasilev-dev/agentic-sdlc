@@ -56,4 +56,6 @@ Create a card in **Backlog** with a title, a description of what is wanted, and 
 
 - Agent containers need outbound access to GitHub, npm (the Playwright and Context7 MCP servers start through `npx`, pinned to `@playwright/mcp@0.0.83` and `@upstash/context7-mcp@1.0.31`) and the staging host.
 - A run is billed to the card's assignee, or to the team member Flow picks.
+- On a self-hosted Flow that GitHub cannot reach (a laptop, a private network), no webhooks arrive: CI gates then resolve through Flow's reconciliation sweep, 10–15 minutes after they are created, and every stage waits that long. Make Flow reachable from GitHub for instant gates.
+- Agents reach a staging that runs on the same Docker host at `http://host.docker.internal:<port>`.
 - Attach your stack's skills to Tech Design, Implementation and Code Review. The template bundles none and leaves BMAD off.
