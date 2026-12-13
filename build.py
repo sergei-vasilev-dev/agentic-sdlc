@@ -144,6 +144,8 @@ def build():
             ordered.update(step)
             for key, value in STEP_DEFAULTS.items():
                 ordered.setdefault(key, value)
+            if ordered["bmad_enabled"] and "bmad" not in text.lower():
+                fail(f"{workflow['key']}/{ordered['key']}: BMAD is enabled but the instructions never use it")
             step.clear()
             step.update(ordered)
 

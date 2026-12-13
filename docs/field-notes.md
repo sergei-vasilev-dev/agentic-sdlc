@@ -48,6 +48,8 @@ These notes come from the production project this pipeline grew out of: more tha
 
 ## Running agents
 
+**Do not install what the agent never reads.** BMAD was switched on for the design, build, review and planning steps, and installed into every one of their sessions. The session logs showed the agents never opened it: they worked from the step's own text. When BMAD 7 shipped, it removed the commands the prompts still named and replaced `epics.md` and `sprint-status.yaml` with a `tickets/` tree, so an agent that did open it could have started planning outside the board. → BMAD is off on every step, and the build refuses a step that enables a method its instructions never use.
+
 **One comment per session.** One session posted the same comment 90 times, and the real design and decision comments dropped out of the window later stages read. → Check for your own comment before posting again.
 
 **A broken account is not a broken card.** Two cards sat for three to four hours after one runner account's login expired, while every other member finished cleanly. → One re-trigger, so the next run goes to another member.

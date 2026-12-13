@@ -58,4 +58,5 @@ Create a card in **Backlog** with a title, a description of what is wanted, and 
 - A run is billed to the card's assignee, or to the team member Flow picks.
 - On a self-hosted Flow that GitHub cannot reach (a laptop, a private network), no webhooks arrive: CI gates then resolve through Flow's reconciliation sweep, 10–15 minutes after they are created, and every stage waits that long. Make Flow reachable from GitHub for instant gates.
 - Agents reach a staging that runs on the same Docker host at `http://host.docker.internal:<port>`.
-- Attach your stack's skills to Tech Design, Implementation and Code Review. The template bundles none and leaves BMAD off.
+- Attach your stack's skills to Tech Design, Implementation and Code Review. The template bundles none.
+- BMAD is off on every step on purpose, so keep it off. No step's instructions use it: turning it on only installs it into every session, and BMAD 7 replaces `epics.md` and `sprint-status.yaml` with a `tickets/` tree that the Planner does not read.
